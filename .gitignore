@@ -1,0 +1,14 @@
+.venv/
+node_modules/
+__pycache__/
+*.py[cod]
+*.env
+*_config.conf
+*_container.conf
+*.container
+*.service
+*-compose.yml
+data/
+models/
+sqlite/
+.pytest_cache/

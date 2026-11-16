@@ -1,0 +1,14 @@
+.git
+.venv
+__pycache__
+*.pyc
+*.db
+*.db-*
+data
+models
+sqlite
+*.env
+*_config.conf
+*_container.conf
+*.container
+*.service

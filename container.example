@@ -1,0 +1,21 @@
+#CONTAINER-NAME
+CONTAINER_NAME=mediatranscript
+
+#container-command: image
+IMAGE=ghcr.io/safrano9999/mediatranscript:latest
+
+# Leave empty for access through the rafael network only.
+#container-port: MEDIATRANSCRIPT_PUBLISH_PORT 8000
+MEDIATRANSCRIPT_PUBLISH_PORT=
+
+# Persist jobs, transcripts and downloaded Whisper models together.
+#default-preset: ${CONTAINER_NAME}-data:/var/lib/mediatranscript:Z
+MEDIATRANSCRIPT_VOLUMES=${CONTAINER_NAME}-data:/var/lib/mediatranscript:Z
+
+#repeat-group: ADDITIONAL_LINE suffix02 ADDITIONAL_LINE
+#repeat-freeform: ADDITIONAL_LINE
+ADDITIONAL_LINE=Pull=never
+ADDITIONAL_LINE_02=Network=rafael
+ADDITIONAL_LINE_03=NoNewPrivileges=true
+ADDITIONAL_LINE_04=ReadOnly=true
+ADDITIONAL_LINE_05=Tmpfs=/tmp:rw,nosuid,nodev,size=256m

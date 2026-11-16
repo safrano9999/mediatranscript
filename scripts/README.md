@@ -1,0 +1,1 @@
+Runner-only smoke and acceptance scripts belong here. They are copied into the image so GitHub Actions can exercise the same artifact that is published; local container builds and container smoke tests are intentionally not part of the development workflow.

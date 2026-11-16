@@ -1,0 +1,9 @@
+{
+  "name": "mediatranscript-gateway",
+  "version": "2026.11.1",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "supergateway": "4.2.1"
+  }
+}

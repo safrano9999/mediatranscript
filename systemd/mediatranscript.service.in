@@ -1,0 +1,17 @@
+[Unit]
+Description=MediaTranscript MCP service (bare metal)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=@PROJECT_DIR@
+EnvironmentFile=@CONFIG_FILE@
+EnvironmentFile=@ENV_FILE@
+ExecStart=@PYTHON_BIN@ -m mediatranscript serve
+Restart=always
+RestartSec=5
+TimeoutStartSec=30
+
+[Install]
+WantedBy=default.target
