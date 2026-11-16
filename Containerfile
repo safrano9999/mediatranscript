@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1.7
 # Source of truth: SCRIPTS/githubactions/mediatranscript. Generated copies are overwritten.
-# The Fedora cascade pin is intentional; the application image is published as :latest.
-ARG BASE_IMAGE=ghcr.io/safrano9999/fedora45-ai-safrano9999:2026.9.17.6
+# Reuse the current Fedora AI layer published as :latest; the application image
+# is published as :latest plus its release tag.
+ARG BASE_IMAGE=ghcr.io/safrano9999/fedora45-ai-safrano9999:latest
 FROM ${BASE_IMAGE}
 
 USER root
