@@ -23,7 +23,7 @@ SQLite stores job state in `MEDIATRANSCRIPT_DB_PATH`; transcript JSON and tempor
 
 ## Container
 
-The Containerfile reuses the current Fedora 45 Safrano runtime image at `ghcr.io/safrano9999/fedora45-ai-safrano9999:latest`; the application image itself is published as `ghcr.io/safrano9999/mediatranscript:latest` plus a release tag. Builds, image tests and GHCR publication run only on GitHub-hosted Actions through the repository workflow. Local deployment uses the Smart1 inventory and update flow.
+The Containerfile uses the same official Fedora 45 base as `core-pre` (`registry.fedoraproject.org/fedora:45` at its reviewed digest); it does not build on or modify a `fedora45-ai-safrano9999` image. The application image itself is published as `ghcr.io/safrano9999/mediatranscript:latest` plus a release tag. Builds, image tests and GHCR publication run only on GitHub-hosted Actions through the repository workflow. Local deployment uses the Smart1 inventory and update flow.
 
 The container has no host port by default and joins the `rafael` network. `MEDIATRANSCRIPT_PUBLISH_PORT` can be set in `container.example` when a direct host publication is explicitly needed.
 

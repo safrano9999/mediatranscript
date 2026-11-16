@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1.7
 # Source of truth: SCRIPTS/githubactions/mediatranscript. Generated copies are overwritten.
-# Reuse the current Fedora AI layer published as :latest; the application image
+# Match the official Fedora 45 base used by core-pre; the application image
 # is published as :latest plus its release tag.
-ARG BASE_IMAGE=ghcr.io/safrano9999/fedora45-ai-safrano9999:latest
+ARG BASE_IMAGE=registry.fedoraproject.org/fedora:45@sha256:ea6d638d83c7bf2f4dd082e804c4a125feee764ba82e3e7798148673e445a496
 FROM ${BASE_IMAGE}
 
 USER root
