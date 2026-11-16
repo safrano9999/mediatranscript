@@ -60,6 +60,7 @@ jobs:
           push: false
           tags: mediatranscript-candidate:${{ github.sha }}
           labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.version=${{ inputs.image_tag }}
             org.opencontainers.image.revision=${{ github.sha }}
 
@@ -120,5 +121,6 @@ jobs:
             ${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}
             ${{ env.IMAGE_NAME }}:latest
           labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.version=${{ inputs.image_tag }}
             org.opencontainers.image.revision=${{ github.sha }}
