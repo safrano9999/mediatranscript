@@ -87,6 +87,20 @@ jobs:
             sleep 1
           done
           test "$(docker exec "$container" id -u)" != 0
+          docker exec "$container" python3 scripts/mcp-smoke.py
+          status="$(docker exec -i "$container" python3 - <<'PY'
+          import urllib.error
+          import urllib.request
+
+          try:
+              urllib.request.urlopen("http://127.0.0.1:8000/mcp", timeout=4)
+          except urllib.error.HTTPError as error:
+              print(error.code)
+          else:
+              print(200)
+          PY
+          )"
+          test "$status" = 401
           docker restart "$container" >/dev/null
           for attempt in $(seq 1 45); do
             if docker exec "$container" python3 -c 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/health",timeout=2)'; then exit 0; fi

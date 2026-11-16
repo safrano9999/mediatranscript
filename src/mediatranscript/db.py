@@ -60,10 +60,30 @@ class JobStore:
         with self._lock, self._connect() as db:
             stamp = now()
             db.execute(
-                "UPDATE jobs SET state='failed', error='Service restarted while this job was running', updated_at=?, finished_at=? "
-                "WHERE state IN ('queued','downloading','extracting','transcribing')",
+                "UPDATE jobs SET state=CASE WHEN cancel_requested=1 THEN 'cancelled' ELSE 'queued' END, "
+                "progress=CASE WHEN cancel_requested=1 THEN progress ELSE 0 END, "
+                "error=CASE WHEN cancel_requested=1 THEN 'Job cancelled while the worker restarted' ELSE 'Worker restarted; job requeued' END, "
+                "updated_at=?, finished_at=CASE WHEN cancel_requested=1 THEN ? ELSE NULL END, started_at=NULL "
+                "WHERE state IN ('downloading','extracting','transcribing')",
                 (stamp, stamp),
             )
+
+    def claim_next(self) -> dict[str, Any] | None:
+        """Atomically claim one queued job for the persistent worker."""
+        stamp = now()
+        with self._lock, self._connect() as db:
+            row = db.execute("SELECT id FROM jobs WHERE state='queued' ORDER BY created_at LIMIT 1").fetchone()
+            if not row:
+                return None
+            cursor = db.execute(
+                "UPDATE jobs SET state='downloading', progress=0.08, error=NULL, started_at=?, updated_at=? "
+                "WHERE id=? AND state='queued'",
+                (stamp, stamp, row[0]),
+            )
+            if cursor.rowcount != 1:
+                return None
+            claimed = db.execute("SELECT * FROM jobs WHERE id=?", (row[0],)).fetchone()
+        return self._row(claimed) if claimed else None
 
     def create(self, url: str, model: str, language: str, subtitles: bool, force_whisper: bool) -> str:
         job_id = uuid.uuid4().hex

@@ -8,6 +8,7 @@ Type=simple
 WorkingDirectory=@PROJECT_DIR@
 EnvironmentFile=@CONFIG_FILE@
 EnvironmentFile=@ENV_FILE@
+Environment=PATH=@PROJECT_DIR@/.venv/bin:/usr/local/bin:/usr/bin
 ExecStart=@PYTHON_BIN@ -m mediatranscript serve
 Restart=always
 RestartSec=5

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Supergateway starts this file as one executable per MCP session. It only
+# exposes the session transport; queued work is consumed by the persistent
+# sibling worker started by `mediatranscript serve`.
+exec python3 -m mediatranscript stdio

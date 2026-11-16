@@ -19,3 +19,6 @@ ADDITIONAL_LINE_02=Network=rafael
 ADDITIONAL_LINE_03=NoNewPrivileges=true
 ADDITIONAL_LINE_04=ReadOnly=true
 ADDITIONAL_LINE_05=Tmpfs=/tmp:rw,nosuid,nodev,size=256m
+ADDITIONAL_LINE_06=Environment=MEDIATRANSCRIPT_DATA_DIR=/var/lib/mediatranscript/data
+ADDITIONAL_LINE_07=Environment=MEDIATRANSCRIPT_MODEL_DIR=/var/lib/mediatranscript/models
+ADDITIONAL_LINE_08=Environment=MEDIATRANSCRIPT_DB_PATH=/var/lib/mediatranscript/sqlite/mediatranscript.db

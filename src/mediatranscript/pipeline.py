@@ -8,7 +8,6 @@ import socket
 import tempfile
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -36,20 +35,39 @@ def validate_url(url: str) -> None:
     import ipaddress
     for address in addresses:
         ip = ipaddress.ip_address(address)
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified:
+        # is_global excludes private, loopback, link-local, multicast, reserved
+        # and the carrier-grade/tailnet-style shared ranges (100.64/10).
+        if not ip.is_global:
             raise ValueError("private, local and reserved destinations are not allowed")
 
 
-def _subtitle_choice(info: dict[str, Any], language: str) -> tuple[str, str] | None:
-    preferred = [] if language.lower() == "auto" else [language.lower(), language.lower().split("-")[0]]
+def _subtitle_choice(info: dict[str, Any], language: str) -> tuple[str, str, str] | None:
+    requested = language.lower().replace("_", "-")
     for collection_name in ("subtitles", "automatic_captions"):
         collection = info.get(collection_name) or {}
-        keys = preferred + [key for key in collection if key not in preferred]
+        # A requested language must match explicitly; silently returning an
+        # English track for a German request is worse than using Whisper.
+        if requested == "auto":
+            keys = list(collection)
+        else:
+            preferred = [requested, requested.split("-")[0]]
+            keys = sorted(
+                collection,
+                key=lambda key: (
+                    0 if key.lower().replace("_", "-") == preferred[0] else
+                    1 if key.lower().replace("_", "-").split("-")[0] == preferred[1] else 2,
+                    key,
+                ),
+            )
         for key in keys:
+            normalized = key.lower().replace("_", "-")
+            if requested != "auto" and normalized != requested and normalized.split("-")[0] != requested.split("-")[0]:
+                continue
             tracks = collection.get(key) or []
             for track in tracks:
-                if track.get("ext", "").lower() in {"vtt", "srt", "ttml"} and track.get("url"):
-                    return key, track["url"]
+                if track.get("ext", "").lower() in {"vtt", "srt"} and track.get("url"):
+                    source = "manual" if collection_name == "subtitles" else "automatic"
+                    return source, key, track["url"]
     return None
 
 
@@ -57,7 +75,6 @@ class JobManager:
     def __init__(self, store: JobStore, settings: Settings):
         self.store = store
         self.settings = settings
-        self.executor = ThreadPoolExecutor(max_workers=settings.workers, thread_name_prefix="mediatranscript")
         self._shutdown = threading.Event()
 
     def start(self, url: str, model: str | None, language: str | None, subtitles: bool | None, force_whisper: bool) -> dict[str, Any]:
@@ -70,12 +87,30 @@ class JobManager:
             raise ValueError("language contains unsupported characters")
         use_subtitles = self.settings.use_subtitles_first if subtitles is None else bool(subtitles)
         job_id = self.store.create(url, selected_model, selected_language, use_subtitles, force_whisper)
-        self.executor.submit(self._run, job_id)
         return {"job_id": job_id, "state": "queued", "link": f"/jobs/{job_id}"}
+
+    def run_forever(self) -> None:
+        """Process the SQLite queue independently of any MCP session."""
+        workers = max(1, min(int(getattr(self.settings, "workers", 1)), 2))
+        threads = [
+            threading.Thread(target=self._worker_loop, name=f"mediatranscript-worker-{index}", daemon=True)
+            for index in range(workers)
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+    def _worker_loop(self) -> None:
+        while not self._shutdown.is_set():
+            job = self.store.claim_next()
+            if job:
+                self._run(job)
+                continue
+            self._shutdown.wait(1)
 
     def shutdown(self) -> None:
         self._shutdown.set()
-        self.executor.shutdown(wait=False, cancel_futures=False)
 
     def _check_limits(self, job_id: str, deadline: float) -> None:
         if self._shutdown.is_set() or self.store.is_cancelled(job_id):
@@ -83,14 +118,12 @@ class JobManager:
         if time.monotonic() > deadline:
             raise TimeoutError(f"job exceeded the {self.settings.job_timeout_seconds}s timeout")
 
-    def _run(self, job_id: str) -> None:
-        job = self.store.get(job_id)
-        if not job:
-            return
+    def _run(self, job: dict[str, Any]) -> None:
+        job_id = job["id"]
         temporary: Path | None = None
         deadline = time.monotonic() + self.settings.job_timeout_seconds
         try:
-            self.store.update(job_id, state="downloading", progress=0.08, started_at=job["started_at"] or now())
+            self.store.update(job_id, state="downloading", progress=0.08, error=None, started_at=job["started_at"] or now())
             self._check_limits(job_id, deadline)
             info, ydl = self._extract_info(job["url"], download=False)
             self.store.update(job_id, state="extracting", progress=0.18, title=info.get("title"), duration_seconds=info.get("duration"), metadata_json=json.dumps(self._metadata(info)))
@@ -100,18 +133,19 @@ class JobManager:
             self._check_limits(job_id, deadline)
             subtitle = None if job["force_whisper"] else _subtitle_choice(info, job["language_requested"])
             if job["use_subtitles_first"] and subtitle:
-                language, subtitle_url = subtitle
-                raw = ydl.urlopen(subtitle_url).read()
+                subtitle_kind, language, subtitle_url = subtitle
+                raw = self._read_subtitle(ydl, subtitle_url)
+                self._check_limits(job_id, deadline)
                 segments = parse_subtitle(raw.decode("utf-8", errors="replace"))
                 if segments:
-                    result = self._save_result(job_id, "subtitles", language, segments, info)
+                    result = self._save_result(job_id, f"{subtitle_kind}_subtitles", language, segments, info)
                     self.store.update(job_id, **result)
                     return
             self._check_limits(job_id, deadline)
-            temporary = self._download_audio(job_id, job["url"])
+            temporary = self._download_audio(job_id, job["url"], deadline)
             self.store.update(job_id, state="transcribing", progress=0.34)
             self._check_limits(job_id, deadline)
-            segments, language = self._transcribe(temporary, job["model"], job["language_requested"], deadline)
+            segments, language = self._transcribe(temporary, job["model"], job["language_requested"], deadline, job_id)
             result = self._save_result(job_id, "whisper", language, segments, info)
             self.store.update(job_id, **result)
         except JobCancelled:
@@ -137,7 +171,23 @@ class JobManager:
         ydl = YoutubeDL(options)
         return ydl.extract_info(url, download=download), ydl
 
-    def _download_audio(self, job_id: str, url: str) -> Path:
+    def _read_subtitle(self, ydl: Any, url: str) -> bytes:
+        validate_url(url)
+        response = ydl.urlopen(url)
+        try:
+            final_url = response.geturl() if hasattr(response, "geturl") else url
+            validate_url(final_url)
+            limit = min(self.settings.max_download_bytes, 16 * 1024 * 1024)
+            raw = response.read(limit + 1)
+            if len(raw) > limit:
+                raise ValueError("subtitle track exceeds the subtitle size limit")
+            return raw
+        finally:
+            close = getattr(response, "close", None)
+            if close:
+                close()
+
+    def _download_audio(self, job_id: str, url: str, deadline: float) -> Path:
         self.store.update(job_id, state="downloading", progress=0.24)
         from yt_dlp import YoutubeDL
         temporary_dir = Path(tempfile.mkdtemp(prefix=f"{job_id}-", dir=self.settings.data_dir))
@@ -153,10 +203,11 @@ class JobManager:
                 "socket_timeout": 30,
                 "cachedir": False,
                 "postprocessors": [{"key": "FFmpegExtractAudio", "preferredcodec": "wav", "preferredquality": "192"}],
+                "progress_hooks": [lambda status: self._check_limits(job_id, deadline)],
             }
             with YoutubeDL(options) as ydl:
                 ydl.download([url])
-            files = sorted(temporary_dir.glob("audio.*"))
+            files = sorted(temporary_dir.glob("audio.wav")) or sorted(temporary_dir.glob("audio.*"))
             if not files:
                 raise RuntimeError("yt-dlp did not produce an audio file")
             return files[0]
@@ -164,7 +215,7 @@ class JobManager:
             shutil.rmtree(temporary_dir, ignore_errors=True)
             raise
 
-    def _transcribe(self, audio: Path, model_name: str, language: str, deadline: float) -> tuple[list[Segment], str]:
+    def _transcribe(self, audio: Path, model_name: str, language: str, deadline: float, job_id: str) -> tuple[list[Segment], str]:
         from faster_whisper import WhisperModel
         model = WhisperModel(model_name, device="cpu", compute_type=self.settings.compute_type, cpu_threads=self.settings.cpu_threads, num_workers=1, download_root=str(self.settings.model_dir))
         kwargs = {"vad_filter": True, "beam_size": 5}
@@ -173,8 +224,7 @@ class JobManager:
         segments, info = model.transcribe(str(audio), **kwargs)
         result = []
         for item in segments:
-            if time.monotonic() > deadline:
-                raise TimeoutError(f"job exceeded the {self.settings.job_timeout_seconds}s timeout")
+            self._check_limits(job_id, deadline)
             if item.text.strip():
                 result.append(Segment(float(item.start), float(item.end), item.text.strip()))
         return result, getattr(info, "language", language)

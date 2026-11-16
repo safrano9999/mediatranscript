@@ -73,7 +73,11 @@ def create_server(manager: JobManager) -> FastMCP:
             raise ToolError("offset must be >= 0 and limit must be between 1 and 500")
         segments = _read_segments(job)
         page = segments[offset : offset + limit]
-        return {"job_id": job_id, "offset": offset, "limit": limit, "total": len(segments), "next_offset": offset + len(page) if offset + len(page) < len(segments) else None, "format": format, "content": format_segments(page, format)}
+        try:
+            content = format_segments(page, format.lower())
+        except ValueError as exc:
+            raise ToolError(str(exc)) from None
+        return {"job_id": job_id, "offset": offset, "limit": limit, "total": len(segments), "next_offset": offset + len(page) if offset + len(page) < len(segments) else None, "format": format.lower(), "content": content}
 
     @mcp.tool(annotations=read)
     def get_summary(job_id: str) -> dict[str, Any]:

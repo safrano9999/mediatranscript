@@ -1,6 +1,6 @@
 # Runtime configuration is generated from env.example by the shared SOT config.sh.
 # Keep this file for values that are not secrets and need a separate config layer.
-#choices: sqlite postgres mariadb mysql
+#choices: sqlite
 MEDIATRANSCRIPT_DB_BACKEND=sqlite
 #default-preset: mediatranscript
 MEDIATRANSCRIPT_DB_PREFIX=mediatranscript
