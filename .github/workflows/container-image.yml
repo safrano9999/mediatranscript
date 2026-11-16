@@ -1,3 +1,4 @@
+# Source of truth: SCRIPTS/githubactions/mediatranscript. Generated copies are overwritten.
 name: MediaTranscript MCP image
 
 on:
