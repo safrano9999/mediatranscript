@@ -45,8 +45,8 @@ jobs:
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
+          username: ${{ vars.GHCR_READ_USERNAME || github.actor }}
+          password: ${{ secrets.GH_RELEASE_TOKEN || secrets.GHCR_READ_TOKEN || github.token }}
       - uses: docker/setup-buildx-action@v3
 
       - name: Build candidate for runner tests
