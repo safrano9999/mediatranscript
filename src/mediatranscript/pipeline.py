@@ -7,6 +7,7 @@ import shutil
 import socket
 import tempfile
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -76,24 +77,27 @@ class JobManager:
         self._shutdown.set()
         self.executor.shutdown(wait=False, cancel_futures=False)
 
-    def _check_cancelled(self, job_id: str) -> None:
+    def _check_limits(self, job_id: str, deadline: float) -> None:
         if self._shutdown.is_set() or self.store.is_cancelled(job_id):
             raise JobCancelled()
+        if time.monotonic() > deadline:
+            raise TimeoutError(f"job exceeded the {self.settings.job_timeout_seconds}s timeout")
 
     def _run(self, job_id: str) -> None:
         job = self.store.get(job_id)
         if not job:
             return
         temporary: Path | None = None
+        deadline = time.monotonic() + self.settings.job_timeout_seconds
         try:
             self.store.update(job_id, state="downloading", progress=0.08, started_at=job["started_at"] or now())
-            self._check_cancelled(job_id)
+            self._check_limits(job_id, deadline)
             info, ydl = self._extract_info(job["url"], download=False)
             self.store.update(job_id, state="extracting", progress=0.18, title=info.get("title"), duration_seconds=info.get("duration"), metadata_json=json.dumps(self._metadata(info)))
             duration = info.get("duration")
             if duration and duration > self.settings.max_duration_seconds:
                 raise ValueError(f"media exceeds the {self.settings.max_duration_seconds}s duration limit")
-            self._check_cancelled(job_id)
+            self._check_limits(job_id, deadline)
             subtitle = None if job["force_whisper"] else _subtitle_choice(info, job["language_requested"])
             if job["use_subtitles_first"] and subtitle:
                 language, subtitle_url = subtitle
@@ -103,10 +107,11 @@ class JobManager:
                     result = self._save_result(job_id, "subtitles", language, segments, info)
                     self.store.update(job_id, **result)
                     return
-            self._check_cancelled(job_id)
+            self._check_limits(job_id, deadline)
             temporary = self._download_audio(job_id, job["url"])
             self.store.update(job_id, state="transcribing", progress=0.34)
-            segments, language = self._transcribe(temporary, job["model"], job["language_requested"])
+            self._check_limits(job_id, deadline)
+            segments, language = self._transcribe(temporary, job["model"], job["language_requested"], deadline)
             result = self._save_result(job_id, "whisper", language, segments, info)
             self.store.update(job_id, **result)
         except JobCancelled:
@@ -136,33 +141,42 @@ class JobManager:
         self.store.update(job_id, state="downloading", progress=0.24)
         from yt_dlp import YoutubeDL
         temporary_dir = Path(tempfile.mkdtemp(prefix=f"{job_id}-", dir=self.settings.data_dir))
-        template = str(temporary_dir / "audio.%(ext)s")
-        options = {
-            "quiet": True,
-            "no_warnings": True,
-            "noplaylist": True,
-            "format": "bestaudio/best",
-            "outtmpl": template,
-            "max_filesize": self.settings.max_download_bytes,
-            "socket_timeout": 30,
-            "cachedir": False,
-            "postprocessors": [{"key": "FFmpegExtractAudio", "preferredcodec": "wav", "preferredquality": "192"}],
-        }
-        with YoutubeDL(options) as ydl:
-            ydl.download([url])
-        files = sorted(temporary_dir.glob("audio.*"))
-        if not files:
-            raise RuntimeError("yt-dlp did not produce an audio file")
-        return files[0]
+        try:
+            template = str(temporary_dir / "audio.%(ext)s")
+            options = {
+                "quiet": True,
+                "no_warnings": True,
+                "noplaylist": True,
+                "format": "bestaudio/best",
+                "outtmpl": template,
+                "max_filesize": self.settings.max_download_bytes,
+                "socket_timeout": 30,
+                "cachedir": False,
+                "postprocessors": [{"key": "FFmpegExtractAudio", "preferredcodec": "wav", "preferredquality": "192"}],
+            }
+            with YoutubeDL(options) as ydl:
+                ydl.download([url])
+            files = sorted(temporary_dir.glob("audio.*"))
+            if not files:
+                raise RuntimeError("yt-dlp did not produce an audio file")
+            return files[0]
+        except Exception:
+            shutil.rmtree(temporary_dir, ignore_errors=True)
+            raise
 
-    def _transcribe(self, audio: Path, model_name: str, language: str) -> tuple[list[Segment], str]:
+    def _transcribe(self, audio: Path, model_name: str, language: str, deadline: float) -> tuple[list[Segment], str]:
         from faster_whisper import WhisperModel
         model = WhisperModel(model_name, device="cpu", compute_type=self.settings.compute_type, cpu_threads=self.settings.cpu_threads, num_workers=1, download_root=str(self.settings.model_dir))
         kwargs = {"vad_filter": True, "beam_size": 5}
         if language.lower() != "auto":
             kwargs["language"] = language
         segments, info = model.transcribe(str(audio), **kwargs)
-        result = [Segment(float(item.start), float(item.end), item.text.strip()) for item in segments if item.text.strip()]
+        result = []
+        for item in segments:
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"job exceeded the {self.settings.job_timeout_seconds}s timeout")
+            if item.text.strip():
+                result.append(Segment(float(item.start), float(item.end), item.text.strip()))
         return result, getattr(info, "language", language)
 
     def _save_result(self, job_id: str, source: str, language: str, segments: list[Segment], info: dict[str, Any]) -> dict[str, Any]:

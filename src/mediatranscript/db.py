@@ -112,8 +112,10 @@ class JobStore:
 
     def delete(self, job_id: str) -> bool:
         with self._lock, self._connect() as db:
-            row = db.execute("SELECT transcript_path FROM jobs WHERE id=?", (job_id,)).fetchone()
+            row = db.execute("SELECT transcript_path, state FROM jobs WHERE id=?", (job_id,)).fetchone()
             if not row:
+                return False
+            if row[1] in {"queued", "downloading", "extracting", "transcribing"}:
                 return False
             path = Path(row[0]) if row[0] else None
             db.execute("DELETE FROM jobs WHERE id=?", (job_id,))

@@ -105,8 +105,12 @@ def create_server(manager: JobManager) -> FastMCP:
     @mcp.tool(annotations=delete)
     def delete_job(job_id: str) -> dict[str, Any]:
         """Delete one stored job and its transcript file."""
-        if not manager.store.delete(job_id):
+        job = manager.store.get(job_id)
+        if not job:
             raise ToolError("unknown job_id")
+        if job["state"] in {"queued", "downloading", "extracting", "transcribing"}:
+            raise ToolError("job is still running; cancel it and wait before deleting")
+        manager.store.delete(job_id)
         return {"job_id": job_id, "deleted": True}
 
     return mcp

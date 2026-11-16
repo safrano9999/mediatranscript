@@ -20,6 +20,7 @@ def main() -> None:
     store = JobStore(settings.db_path, settings.data_dir)
     store.migrate()
     store.recover_interrupted()
+    store.prune(settings.retention_days)
     if mode == "migrate":
         return
     manager = JobManager(store, settings)
