@@ -7,7 +7,7 @@ FROM ${BASE_IMAGE}
 
 USER root
 RUN dnf install -y --setopt=install_weak_deps=False \
-      ffmpeg nodejs npm python3-devel gcc gcc-c++ make \
+      ffmpeg nodejs npm python3.14 python3.14-devel gcc gcc-c++ make \
     && dnf clean all \
     && rm -rf /var/cache/dnf
 
@@ -18,7 +18,7 @@ RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
 
 COPY pyproject.toml ./
 COPY src ./src
-RUN python3 -m venv /opt/mediatranscript-venv \
+RUN python3.14 -m venv /opt/mediatranscript-venv \
     && /opt/mediatranscript-venv/bin/pip install --no-cache-dir .
 
 COPY tests ./tests
