@@ -44,7 +44,7 @@ try:
     process.stdin.flush()
     tools = request(process, 2, "tools/list")
     names = {item["name"] for item in tools["tools"]}
-    expected = {"start_transcription", "get_status", "get_transcript", "list_jobs", "cancel_job", "delete_job"}
+    expected = {"guide", "start_transcription", "get_status", "get_metadata", "get_transcript", "get_summary", "list_jobs", "cancel_job", "delete_job"}
     missing = expected - names
     if missing:
         raise RuntimeError(f"missing MCP tools: {sorted(missing)}")
