@@ -36,3 +36,9 @@ The container has no host port by default and joins the `rafael` network. `MEDIA
 ## Security and limits
 
 Only HTTP(S) URLs are accepted. Resolution to loopback, private, link-local, reserved, multicast or unspecified addresses is rejected. Duration and download-size limits are enforced before the Whisper path. Bearer authentication is required for HTTP MCP access. URLs, subtitles and transcripts are treated as untrusted content.
+
+## Subtitle languages and browser cookies
+
+Set `MEDIATRANSCRIPT_SUBTITLE_LANGUAGES=de,en` to try German before English when the requested language is `auto`. Within each language, manual subtitles take precedence over automatic captions. If no preferred track matches, the worker uses Whisper with automatic speech language detection. An empty list restores provider track order. Pass an explicit language such as `language="fr"` to the MCP tool to override the list for one job.
+
+For authenticated downloads, set `MEDIATRANSCRIPT_COOKIE_BROWSER` to `librewolf` or `chromium` and `MEDIATRANSCRIPT_COOKIE_PROFILE` to an absolute profile directory readable by the worker. The default is `none`. For a container, bind-mount a dedicated signed-in profile read-only, for example `/absolute/host/profile:/run/media-profile:ro`, and use `/run/media-profile` as the profile path. LibreWolf uses yt-dlp's Firefox cookie reader. Chromium cookies encrypted with a desktop keyring also require the corresponding keyring to be available to yt-dlp. These settings apply to metadata, subtitle and audio requests.
